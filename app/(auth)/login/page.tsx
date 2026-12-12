@@ -7,7 +7,6 @@ import { clearCurrentUserCache, setCurrentUserCache } from '@/lib/clientAuth';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [role, setRole] = useState<'Murid' | 'Guru' | 'Admin'>('Murid');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -45,7 +44,6 @@ export default function LoginPage() {
         body: JSON.stringify({
           username,
           password,
-          role
         }),
       });
 
@@ -87,25 +85,6 @@ export default function LoginPage() {
             {error}
           </div>
         )}
-
-        <label className="block text-sm font-semibold text-green-dark mb-3">
-          Masuk sebagai
-        </label>
-        <div className="grid grid-cols-3 gap-3 mb-6">
-          {(['Murid', 'Guru', 'Admin'] as const).map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => setRole(r)}
-              className={`px-4 py-2.5 rounded-[15px] text-sm font-medium transition-all duration-200
-                ${role === r
-                  ? 'active bg-gradient-to-br from-green-dark to-green-mid text-white border-2 border-green-mid'
-                  : 'role-btn-custom'}`}
-            >
-              {r}
-            </button>
-          ))}
-        </div>
 
         <label className="block text-sm font-medium text-green-dark mb-2" htmlFor="username-input">
           Username
@@ -154,7 +133,7 @@ export default function LoginPage() {
             onClick={handleLogin}
             disabled={loading}
             className={`login-gradient-btn w-full py-3.5 rounded-[15px] font-semibold text-white text-base
-            ${loading ? 'opacity-70 cursor-not-allowed' : 'hover:opacity-90'}`}
+            ${loading ? 'opacity-70 cursor-not-allowed' : 'hover:opacity-90 cursor-pointer'}`}
           >
             {loading ? (
               <span className="flex items-center justify-center gap-2">
@@ -169,6 +148,17 @@ export default function LoginPage() {
             )}
           </button>
         </form>
+
+        <div className="text-center mt-4">
+          <a
+            href="https://wa.me/6285730497167?text=Saya%20mau%20daftar%20les%20di%20Rimbun%20Bimbel"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-green-mid hover:text-green-dark font-medium underline decoration-current cursor-pointer transition"
+          >
+            Daftar Akun
+          </a>
+        </div>
       </div>
     </div>
   );

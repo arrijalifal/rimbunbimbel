@@ -4,7 +4,7 @@ import { comparePassword, generateToken } from '@/lib/auth';
 
 export async function POST(request: NextRequest) {
   try {
-    const { username, password, role } = await request.json();
+    const { username, password } = await request.json();
 
     if (!username || !password) {
       return NextResponse.json(
@@ -19,19 +19,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Username atau password salah' },
         { status: 401 }
-      );
-    }
-
-    const isRoleMatch =
-      !role ||
-      !user.role ||
-      user.role === role ||
-      (user.role === 'Admin' && role === 'Guru');
-
-    if (!isRoleMatch) {
-      return NextResponse.json(
-        { error: `Akun ini bukan untuk ${role}` },
-        { status: 403 }
       );
     }
 
