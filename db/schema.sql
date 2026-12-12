@@ -126,3 +126,26 @@ CREATE TABLE IF NOT EXISTS pengumuman (
 
 CREATE INDEX IF NOT EXISTS idx_pengumuman_program
   ON pengumuman (program_id);
+
+CREATE TABLE IF NOT EXISTS pembayaran_spp (
+  id SERIAL PRIMARY KEY,
+  murid_id INTEGER NOT NULL REFERENCES murid(id) ON DELETE CASCADE,
+  bulan TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending', 'Lunas', 'Ditolak')),
+  bukti_bayar TEXT NOT NULL,
+  catatan_murid TEXT NOT NULL DEFAULT '',
+  catatan_admin TEXT NOT NULL DEFAULT '',
+  konfirmasi_oleh_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  confirmed_at TIMESTAMPTZ,
+  UNIQUE (murid_id, bulan)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pembayaran_spp_murid
+  ON pembayaran_spp (murid_id);
+
+CREATE INDEX IF NOT EXISTS idx_pembayaran_spp_bulan
+  ON pembayaran_spp (bulan);
+
+CREATE INDEX IF NOT EXISTS idx_pembayaran_spp_status
+  ON pembayaran_spp (status);

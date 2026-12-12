@@ -10,6 +10,7 @@ import {
   Settings,
   LogOut,
   BarChart3,
+  CreditCard,
   ChevronDown,
   ChevronRight,
   Calendar,
@@ -31,6 +32,7 @@ const mainMenuItems = [
   { id: 'laporan', label: 'Laporan Belajar', icon: BarChart3, path: '/laporan' },
   { id: 'profil', label: 'Profil', icon: User, path: '/profil' },
   { id: 'pengumuman', label: 'Pengumuman', icon: Megaphone, path: '/pengumuman' },
+  { id: 'pembayaran', label: 'Pembayaran', icon: CreditCard, path: '/pembayaran' },
 ];
 
 const pengaturanSubmenu = [
@@ -124,11 +126,14 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
     }
   };
 
-  const isActive = (path: string) => pathname === path;
+  const isActive = (path: string) =>
+    path === '/pembayaran' ? pathname.startsWith('/pembayaran') : pathname === path;
 
-  const menuItems = isGuruOrAdmin(userRole)
-    ? mainMenuItems.filter((item) => !muridOnlyMenu.includes(item.id))
-    : mainMenuItems;
+  const menuItems = mainMenuItems.filter((item) => {
+    if (isGuruOrAdmin(userRole) && muridOnlyMenu.includes(item.id)) return false;
+    if (userRole === 'Guru' && item.id === 'pembayaran') return false;
+    return true;
+  });
 
   const initials = getInitials(username);
   const avatarColor = getAvatarColor(username);

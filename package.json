@@ -11,7 +11,8 @@
     "db:migrate-sheets": "node scripts/migrate-from-sheets.mjs",
     "db:migrate-relational": "node scripts/migrate-relational.mjs",
     "db:migrate-relational-v2": "node scripts/migrate-relational-v2.mjs",
-    "db:migrate-admin": "node scripts/migrate-admin-contacts.mjs"
+    "db:migrate-admin": "node scripts/migrate-admin-contacts.mjs",
+    "db:migrate-payment": "node scripts/migrate-payment.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

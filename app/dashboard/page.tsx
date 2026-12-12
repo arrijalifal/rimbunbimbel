@@ -14,7 +14,9 @@ import {
   UserCheck,
   Star,
   BarChart3,
-  Megaphone
+  Megaphone,
+  CreditCard,
+  AlertCircle,
 } from 'lucide-react';
 import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
@@ -27,6 +29,8 @@ interface DashboardStats {
   rataRataNilai?: number;
   jadwalMendatang?: number;
   nilaiTerbaik?: string;
+  statusSppBulanIni?: 'Lunas' | 'Pending' | 'Ditolak' | 'Belum Lunas';
+  bulanIniLabel?: string;
   // Untuk Guru
   totalMurid?: number;
   totalPertemuanGuru?: number;
@@ -296,6 +300,80 @@ export default function DashboardPage() {
                 Belajar Tumbuh Bersama
               </p>
               <p className="text-center text-sm text-gray-500">{currentDate}</p>
+            </div>
+
+            {/* Status Pembayaran SPP Bulan Ini */}
+            <div
+              onClick={() => router.push('/pembayaran')}
+              className={`rounded-2xl p-4 sm:p-5 shadow-sm border cursor-pointer transition hover:shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 ${
+                stats.statusSppBulanIni === 'Lunas'
+                  ? 'bg-green-50 border-green-200'
+                  : stats.statusSppBulanIni === 'Pending'
+                    ? 'bg-amber-50 border-amber-200'
+                    : 'bg-red-50 border-red-200'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <div
+                  className={`p-2.5 rounded-xl shrink-0 ${
+                    stats.statusSppBulanIni === 'Lunas'
+                      ? 'bg-green-100 text-green-700'
+                      : stats.statusSppBulanIni === 'Pending'
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'bg-red-100 text-red-700'
+                  }`}
+                >
+                  {stats.statusSppBulanIni === 'Lunas' ? (
+                    <CheckCircle className="w-5 h-5" />
+                  ) : stats.statusSppBulanIni === 'Pending' ? (
+                    <Clock className="w-5 h-5" />
+                  ) : (
+                    <AlertCircle className="w-5 h-5" />
+                  )}
+                </div>
+                <div>
+                  <p
+                    className={`text-sm font-bold ${
+                      stats.statusSppBulanIni === 'Lunas'
+                        ? 'text-green-800'
+                        : stats.statusSppBulanIni === 'Pending'
+                          ? 'text-amber-800'
+                          : 'text-red-800'
+                    }`}
+                  >
+                    {stats.statusSppBulanIni === 'Lunas'
+                      ? `SPP Bulan ${stats.bulanIniLabel || 'Ini'} Sudah Lunas`
+                      : stats.statusSppBulanIni === 'Pending'
+                        ? `SPP Bulan ${stats.bulanIniLabel || 'Ini'} Menunggu Konfirmasi Admin`
+                        : stats.statusSppBulanIni === 'Ditolak'
+                          ? `Pembayaran SPP Bulan ${stats.bulanIniLabel || 'Ini'} Ditolak`
+                          : `Anda bulan ini belum membayar SPP (${stats.bulanIniLabel || 'Bulan Ini'})`}
+                  </p>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    {stats.statusSppBulanIni === 'Lunas'
+                      ? 'Terima kasih, pembayaran bulan ini telah dikonfirmasi.'
+                      : stats.statusSppBulanIni === 'Pending'
+                        ? 'Bukti pembayaran Anda sedang diperiksa oleh Admin.'
+                        : 'Klik di sini untuk membuka menu Pembayaran dan melunasi SPP.'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold shrink-0 self-start sm:self-center ${
+                  stats.statusSppBulanIni === 'Lunas'
+                    ? 'bg-green-600 text-white'
+                    : stats.statusSppBulanIni === 'Pending'
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-red-600 text-white'
+                }`}
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                {stats.statusSppBulanIni === 'Lunas'
+                  ? 'Lihat Riwayat'
+                  : stats.statusSppBulanIni === 'Pending'
+                    ? 'Lihat Status'
+                    : 'Bayar SPP →'}
+              </span>
             </div>
 
             {/* Statistik Cards Murid */}

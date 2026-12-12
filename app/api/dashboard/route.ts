@@ -7,9 +7,11 @@ import {
   getAllMurid,
   getJadwalMurid,
   getNilaiMurid,
+  getPembayaranBulanIniStatus,
   getPengumuman,
   getProfilByUsername,
 } from '@/lib/db';
+import { formatYearMonthIndo, getCurrentYearMonth } from '@/lib/paymentUtils';
 
 const HARI_INDO = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
@@ -51,13 +53,15 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const [absensiMurid, nilaiRows, jadwalMurid, profil, allPengumuman] =
+    const currentMonth = getCurrentYearMonth();
+    const [absensiMurid, nilaiRows, jadwalMurid, profil, allPengumuman, statusSppBulanIni] =
       await Promise.all([
         getAbsensiByUsername(user.username),
         getNilaiMurid(user.username),
         getJadwalMurid(user.username),
         getProfilByUsername(user.username),
         getPengumuman(),
+        getPembayaranBulanIniStatus(user.username, currentMonth),
       ]);
 
     const totalPertemuan = absensiMurid.length;
@@ -100,6 +104,8 @@ export async function GET(request: NextRequest) {
         rataRataNilai,
         jadwalMendatang,
         nilaiTerbaik,
+        statusSppBulanIni,
+        bulanIniLabel: formatYearMonthIndo(currentMonth),
       },
       pengumuman: filteredPengumuman.slice(0, 3),
     });

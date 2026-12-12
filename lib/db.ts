@@ -1412,3 +1412,341 @@ export async function deleteAllPengumuman() {
     throw new Error('Gagal menghapus semua pengumuman');
   }
 }
+
+// ===== PEMBAYARAN SPP =====
+export type StatusPembayaran = 'Pending' | 'Lunas' | 'Ditolak';
+
+export interface PembayaranSummaryRow {
+  id: number;
+  bulan: string;
+  status: StatusPembayaran;
+  catatan_murid: string;
+  catatan_admin: string;
+  konfirmasi_oleh: string;
+  created_at: string;
+  confirmed_at: string | null;
+}
+
+export interface AdminPembayaranRow extends PembayaranSummaryRow {
+  murid_id: number;
+  username: string;
+  nama: string;
+  kelas: string;
+  program: string;
+  no_hp_ortu: string;
+}
+
+export interface MuridPaymentInfoRow {
+  id: number;
+  username: string;
+  nama: string;
+  kelas: string;
+  program: string;
+  bergabung: string;
+  no_hp_ortu: string;
+}
+
+function normalizePembayaranStatus(val: unknown): StatusPembayaran {
+  const str = String(val ?? 'Pending');
+  if (str === 'Lunas' || str === 'Ditolak') return str;
+  return 'Pending';
+}
+
+function normalizePembayaranSummary(row: Record<string, unknown>): PembayaranSummaryRow {
+  return {
+    id: Number(row.id),
+    bulan: String(row.bulan ?? ''),
+    status: normalizePembayaranStatus(row.status),
+    catatan_murid: String(row.catatan_murid ?? ''),
+    catatan_admin: String(row.catatan_admin ?? ''),
+    konfirmasi_oleh: String(row.konfirmasi_oleh || '-'),
+    created_at: row.created_at ? new Date(String(row.created_at)).toISOString() : '',
+    confirmed_at: row.confirmed_at ? new Date(String(row.confirmed_at)).toISOString() : null,
+  };
+}
+
+function normalizeAdminPembayaran(row: Record<string, unknown>): AdminPembayaranRow {
+  return {
+    ...normalizePembayaranSummary(row),
+    murid_id: Number(row.murid_id),
+    username: String(row.username ?? ''),
+    nama: String(row.nama ?? ''),
+    kelas: String(row.kelas ?? ''),
+    program: String(row.program ?? ''),
+    no_hp_ortu: String(row.no_hp_ortu || '-'),
+  };
+}
+
+export async function getPembayaranByUsername(
+  username: string
+): Promise<PembayaranSummaryRow[]> {
+  try {
+    const sql = getSql();
+    const rows = await sql`
+      SELECT
+        p.id,
+        p.bulan,
+        p.status,
+        p.catatan_murid,
+        p.catatan_admin,
+        COALESCE(u.username, '-') AS konfirmasi_oleh,
+        p.created_at,
+        p.confirmed_at
+      FROM pembayaran_spp p
+      JOIN murid m ON p.murid_id = m.id
+      LEFT JOIN users u ON p.konfirmasi_oleh_id = u.id
+      WHERE LOWER(m.username) = LOWER(${username})
+      ORDER BY p.bulan DESC, p.id DESC
+    `;
+    return rows.map(normalizePembayaranSummary);
+  } catch (error) {
+    console.error('Error reading pembayaran by username:', error);
+    throw new Error('Gagal membaca riwayat pembayaran');
+  }
+}
+
+export async function getPembayaranBulanIniStatus(
+  username: string,
+  currentYm: string
+): Promise<'Lunas' | 'Pending' | 'Ditolak' | 'Belum Lunas'> {
+  try {
+    const sql = getSql();
+    const rows = await sql`
+      SELECT p.status
+      FROM pembayaran_spp p
+      JOIN murid m ON p.murid_id = m.id
+      WHERE LOWER(m.username) = LOWER(${username})
+        AND p.bulan = ${currentYm}
+      LIMIT 1
+    `;
+    if (rows.length === 0) return 'Belum Lunas';
+    return normalizePembayaranStatus(rows[0].status);
+  } catch (error) {
+    console.error('Error checking current month pembayaran:', error);
+    throw new Error('Gagal mengecek status pembayaran bulan ini');
+  }
+}
+
+export async function getAllMuridWithBergabung(): Promise<MuridPaymentInfoRow[]> {
+  try {
+    const sql = getSql();
+    const rows = await sql`
+      SELECT
+        m.id,
+        m.username,
+        m.nama,
+        m.kelas,
+        COALESCE(pr.nama, '') AS program,
+        m.bergabung,
+        m.no_hp_ortu
+      FROM murid m
+      LEFT JOIN programs pr ON m.program_id = pr.id
+      ORDER BY m.nama ASC, m.id ASC
+    `;
+    return rows.map((row) => ({
+      id: Number(row.id),
+      username: String(row.username ?? ''),
+      nama: String(row.nama ?? ''),
+      kelas: String(row.kelas ?? ''),
+      program: String(row.program ?? ''),
+      bergabung: String(row.bergabung ?? ''),
+      no_hp_ortu: String(row.no_hp_ortu || '-'),
+    }));
+  } catch (error) {
+    console.error('Error reading all murid with bergabung:', error);
+    throw new Error('Gagal membaca data murid');
+  }
+}
+
+export async function getAllPembayaranForAdmin(): Promise<AdminPembayaranRow[]> {
+  try {
+    const sql = getSql();
+    const rows = await sql`
+      SELECT
+        p.id,
+        p.murid_id,
+        m.username,
+        m.nama,
+        m.kelas,
+        COALESCE(pr.nama, '') AS program,
+        m.no_hp_ortu,
+        p.bulan,
+        p.status,
+        p.catatan_murid,
+        p.catatan_admin,
+        COALESCE(u.username, '-') AS konfirmasi_oleh,
+        p.created_at,
+        p.confirmed_at
+      FROM pembayaran_spp p
+      JOIN murid m ON p.murid_id = m.id
+      LEFT JOIN programs pr ON m.program_id = pr.id
+      LEFT JOIN users u ON p.konfirmasi_oleh_id = u.id
+      ORDER BY p.created_at DESC, p.id DESC
+    `;
+    return rows.map(normalizeAdminPembayaran);
+  } catch (error) {
+    console.error('Error reading all pembayaran for admin:', error);
+    throw new Error('Gagal membaca daftar pembayaran');
+  }
+}
+
+export async function getPembayaranBuktiById(
+  id: number,
+  requester: { username: string; role: string }
+) {
+  try {
+    const sql = getSql();
+    const rows = await sql`
+      SELECT
+        p.id,
+        p.bulan,
+        p.status,
+        p.bukti_bayar,
+        p.catatan_murid,
+        p.catatan_admin,
+        m.username,
+        m.nama
+      FROM pembayaran_spp p
+      JOIN murid m ON p.murid_id = m.id
+      WHERE p.id = ${id}
+      LIMIT 1
+    `;
+    if (rows.length === 0) return null;
+
+    const row = rows[0];
+    const ownerUsername = String(row.username ?? '');
+    if (
+      requester.role !== 'Admin' &&
+      ownerUsername.toLowerCase() !== requester.username.toLowerCase()
+    ) {
+      return null;
+    }
+
+    return {
+      id: Number(row.id),
+      bulan: String(row.bulan ?? ''),
+      status: normalizePembayaranStatus(row.status),
+      bukti_bayar: String(row.bukti_bayar ?? ''),
+      catatan_murid: String(row.catatan_murid ?? ''),
+      catatan_admin: String(row.catatan_admin ?? ''),
+      username: ownerUsername,
+      nama: String(row.nama ?? ''),
+    };
+  } catch (error) {
+    console.error('Error reading bukti pembayaran:', error);
+    throw new Error('Gagal membaca bukti pembayaran');
+  }
+}
+
+export async function submitPembayaranSpp(
+  username: string,
+  bulans: string[],
+  buktiBayar: string,
+  catatanMurid: string
+): Promise<PembayaranSummaryRow[]> {
+  const sql = getSql();
+  const murid = await resolveMurid(username);
+
+  const existing = await sql`
+    SELECT bulan, status
+    FROM pembayaran_spp
+    WHERE murid_id = ${murid.id}
+      AND bulan = ANY(${bulans})
+  `;
+
+  for (const row of existing) {
+    const st = String(row.status);
+    if (st === 'Lunas' || st === 'Pending') {
+      throw new Error(
+        `Bulan ${String(row.bulan)} sudah berstatus ${st === 'Lunas' ? 'Lunas' : 'Menunggu Konfirmasi'}`
+      );
+    }
+  }
+
+  for (const bulan of bulans) {
+    await sql`
+      INSERT INTO pembayaran_spp (
+        murid_id,
+        bulan,
+        status,
+        bukti_bayar,
+        catatan_murid,
+        catatan_admin,
+        konfirmasi_oleh_id,
+        created_at,
+        confirmed_at
+      )
+      VALUES (
+        ${murid.id},
+        ${bulan},
+        'Pending',
+        ${buktiBayar},
+        ${catatanMurid},
+        '',
+        NULL,
+        NOW(),
+        NULL
+      )
+      ON CONFLICT (murid_id, bulan) DO UPDATE
+      SET status = 'Pending',
+          bukti_bayar = EXCLUDED.bukti_bayar,
+          catatan_murid = EXCLUDED.catatan_murid,
+          catatan_admin = '',
+          konfirmasi_oleh_id = NULL,
+          created_at = NOW(),
+          confirmed_at = NULL
+    `;
+  }
+
+  return getPembayaranByUsername(username);
+}
+
+export async function confirmOrRejectPembayaran(
+  id: number,
+  status: 'Lunas' | 'Ditolak',
+  adminUsername: string,
+  catatanAdmin: string
+): Promise<AdminPembayaranRow | null> {
+  const sql = getSql();
+  const adminRows = await sql`
+    SELECT id FROM users WHERE username = ${adminUsername} LIMIT 1
+  `;
+  const adminId = adminRows.length > 0 ? Number(adminRows[0].id) : null;
+
+  const updated = await sql`
+    UPDATE pembayaran_spp
+    SET status = ${status},
+        konfirmasi_oleh_id = ${adminId},
+        catatan_admin = ${catatanAdmin},
+        confirmed_at = NOW()
+    WHERE id = ${id}
+    RETURNING id
+  `;
+  if (updated.length === 0) return null;
+
+  const rows = await sql`
+    SELECT
+      p.id,
+      p.murid_id,
+      m.username,
+      m.nama,
+      m.kelas,
+      COALESCE(pr.nama, '') AS program,
+      m.no_hp_ortu,
+      p.bulan,
+      p.status,
+      p.catatan_murid,
+      p.catatan_admin,
+      COALESCE(u.username, '-') AS konfirmasi_oleh,
+      p.created_at,
+      p.confirmed_at
+    FROM pembayaran_spp p
+    JOIN murid m ON p.murid_id = m.id
+    LEFT JOIN programs pr ON m.program_id = pr.id
+    LEFT JOIN users u ON p.konfirmasi_oleh_id = u.id
+    WHERE p.id = ${id}
+    LIMIT 1
+  `;
+  if (rows.length === 0) return null;
+  return normalizeAdminPembayaran(rows[0]);
+}
