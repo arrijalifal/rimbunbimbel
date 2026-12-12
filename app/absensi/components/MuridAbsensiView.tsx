@@ -68,19 +68,39 @@ export default function MuridAbsensiView() {
       const minggu = getMingguKe(now);
       setMingguKe(minggu);
 
-      // 1. Ambil jadwal murid
-      const jadwalRes = await fetch('/api/absensi?type=jadwal');
+      // 1-4. Ambil jadwal, profil, cek hari ini, dan riwayat secara paralel
+      const [jadwalRes, profilRes, cekRes, riwayatRes] = await Promise.all([
+        fetch('/api/absensi?type=jadwal'),
+        fetch('/api/profil'),
+        fetch('/api/absensi?type=cek-hari-ini'),
+        fetch('/api/absensi?type=riwayat'),
+      ]);
+
       if (!jadwalRes.ok) throw new Error('Gagal ambil jadwal');
-      const jadwalData = await jadwalRes.json();
+      if (!profilRes.ok) throw new Error('Gagal ambil profil');
+
+      const [jadwalData, profilData] = await Promise.all([
+        jadwalRes.json(),
+        profilRes.json(),
+      ]);
 
       const jadwalHariIni = jadwalData.jadwal.filter((j: JadwalMurid) => j.hari === hari);
       setJadwalHariIni(jadwalHariIni);
 
-      // 2. Ambil jadwal mapel
-      const profilRes = await fetch('/api/profil');
-      if (!profilRes.ok) throw new Error('Gagal ambil profil');
-      const profilData = await profilRes.json();
+      if (cekRes.ok) {
+        const cekData = await cekRes.json();
+        setIsAbsen(cekData.sudahAbsen);
+        if (cekData.sudahAbsen && cekData.absensi.length > 0) {
+          setAbsensiHariIni(cekData.absensi[0]);
+        }
+      }
 
+      if (riwayatRes.ok) {
+        const riwayatData = await riwayatRes.json();
+        setRiwayatAbsensi(riwayatData.absensi || []);
+      }
+
+      // 5. Ambil jadwal mapel jika ada jadwal hari ini
       if (profilData.profil && jadwalHariIni.length > 0) {
         const mapelRes = await fetch(
           `/api/absensi?type=mapel&minggu=${minggu}&hari=${hari}&program=${encodeURIComponent(profilData.profil.program)}`
@@ -95,25 +115,6 @@ export default function MuridAbsensiView() {
           }
         }
       }
-
-      // 3. CEK STATUS ABSENSI HARI INI
-      const cekRes = await fetch('/api/absensi?type=cek-hari-ini');
-      if (cekRes.ok) {
-        const cekData = await cekRes.json();
-        setIsAbsen(cekData.sudahAbsen);
-        if (cekData.sudahAbsen && cekData.absensi.length > 0) {
-          setAbsensiHariIni(cekData.absensi[0]);
-        }
-      }
-
-      // 4. Ambil riwayat absensi
-      const riwayatRes = await fetch('/api/absensi?type=riwayat');
-      if (riwayatRes.ok) {
-        const riwayatData = await riwayatRes.json();
-        setRiwayatAbsensi(riwayatData.absensi || []);
-      }
-
-      await refreshStatusHariIni();
 
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Terjadi kesalahan');

@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Plus, Trash2, X, Check, Calendar, Users, Megaphone } from 'lucide-react';
 import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
+import { getCurrentUser } from '@/lib/clientAuth';
+import { isGuruOrAdmin } from '@/lib/roles';
 
 interface Pengumuman {
   timestamp: string;
@@ -28,12 +30,12 @@ export default function PengumumanPage() {
   const [newPengumuman, setNewPengumuman] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Daftar program yang tersedia
-  const programOptions = [
+  // Daftar program yang tersedia (default fallback, diperbarui dari /api/programs)
+  const [programOptions, setProgramOptions] = useState([
     { id: 'Calistung', label: 'Calistung' },
     { id: 'Akademik SD/SMP', label: 'Akademik SD/SMP' },
     { id: 'Bahasa Inggris', label: 'Bahasa Inggris' },
-  ];
+  ]);
 
   const toggleProgram = (program: string) => {
     setSelectedPrograms(prev =>
@@ -52,37 +54,48 @@ export default function PengumumanPage() {
     setError('');
 
     try {
-      // 1. Ambil role user
-      const meRes = await fetch('/api/auth/me');
-      if (!meRes.ok) {
+      const [user, pengumumanRes, programsRes] = await Promise.all([
+        getCurrentUser(),
+        fetch('/api/pengumuman'),
+        fetch('/api/programs'),
+      ]);
+
+      if (!user) {
         router.push('/login');
         return;
       }
-      const meData = await meRes.json();
-      const role = meData.user?.role || 'Murid';
+
+      const role = user.role || 'Murid';
       setUserRole(role);
 
-      // 2. Ambil program murid (jika murid) - ✅ TUNGGU SAMPAI SELESAI
+      if (programsRes.ok) {
+        const programsData = await programsRes.json();
+        if (Array.isArray(programsData.programs) && programsData.programs.length > 0) {
+          setProgramOptions(
+            programsData.programs.map((p: { nama: string }) => ({
+              id: p.nama,
+              label: p.nama,
+            }))
+          );
+        }
+      }
+
+      if (!pengumumanRes.ok) throw new Error('Gagal ambil pengumuman');
+      const pengumumanData = await pengumumanRes.json();
+
       let program = '';
       if (role === 'Murid') {
         const profilRes = await fetch('/api/profil');
         if (profilRes.ok) {
           const profilData = await profilRes.json();
           program = profilData.profil?.program || '';
-          setUserProgram(program); // ✅ SET STATE
+          setUserProgram(program);
         }
       }
 
-      // 3. Ambil semua pengumuman
-      const pengumumanRes = await fetch('/api/pengumuman');
-      if (!pengumumanRes.ok) throw new Error('Gagal ambil pengumuman');
-      const pengumumanData = await pengumumanRes.json();
-
-      // 4. Filter pengumuman berdasarkan program - ✅ PAKAI VARIABLE program (bukan state)
       let filtered = pengumumanData.pengumuman || [];
       if (role === 'Murid' && program) {
         filtered = filtered.filter((p: Pengumuman) => p.program === program);
-        // ✅ HANYA TAMPILKAN YANG SAMA PERSIS
       }
 
       setPengumuman(filtered);
@@ -215,13 +228,13 @@ export default function PengumumanPage() {
                   Pengumuman
                 </h1>
                 <p className="text-sm text-gray-500 mt-1">
-                  {userRole === 'Guru'
+                  {isGuruOrAdmin(userRole)
                     ? 'Kelola pengumuman untuk semua program'
                     : `Pengumuman untuk program ${userProgram || 'Anda'}`
                   }
                 </p>
               </div>
-              {userRole === 'Guru' && (
+              {isGuruOrAdmin(userRole) && (
                 <div className="flex items-center gap-2">
                   {/* ✅ Tombol Hapus Semua */}
                   {pengumuman.length > 0 && (
@@ -268,7 +281,7 @@ export default function PengumumanPage() {
                               {item.pengumuman}
                             </p>
                           </div>
-                          {userRole === 'Guru' && (
+                          {isGuruOrAdmin(userRole) && (
                             <button
                               onClick={() => handleDeletePengumuman(item.rowIndex)}
                               className="text-gray-400 hover:text-red-500 transition p-1"
@@ -285,7 +298,7 @@ export default function PengumumanPage() {
                   <div className="flex flex-col items-center justify-center h-full text-gray-400">
                     <Megaphone className="w-16 h-16 mb-3 opacity-30" />
                     <p className="text-sm">Belum ada pengumuman</p>
-                    <p className="text-xs mt-1">{userRole === 'Guru' ? 'Klik tombol Tambah Pengumuman' : 'Pantau terus untuk informasi terbaru'}</p>
+                    <p className="text-xs mt-1">{isGuruOrAdmin(userRole) ? 'Klik tombol Tambah Pengumuman' : 'Pantau terus untuk informasi terbaru'}</p>
                   </div>
                 )}
               </div>

@@ -4,7 +4,9 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
-import { AlertCircle, Check, Eye, EyeOff, Key, X } from 'lucide-react';
+import { AlertCircle, Check, Eye, EyeOff, Key, Phone, X } from 'lucide-react';
+import { setCurrentUserCache } from '@/lib/clientAuth';
+import { isGuruOrAdmin } from '@/lib/roles';
 
 interface ProfilData {
   username: string;
@@ -12,6 +14,9 @@ interface ProfilData {
   kelas: string;
   program: string;
   jadwal_les: string;
+  no_hp_ortu?: string;
+  no_hp?: string;
+  email?: string;
   bergabung: string;
 }
 
@@ -34,6 +39,67 @@ export default function ProfilPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
+
+  // State untuk modal edit kontak
+  const [showContactModal, setShowContactModal] = useState(false);
+  const [editNoHpOrtu, setEditNoHpOrtu] = useState('');
+  const [editNoHp, setEditNoHp] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [isSavingContact, setIsSavingContact] = useState(false);
+  const [contactError, setContactError] = useState('');
+  const [contactSuccess, setContactSuccess] = useState('');
+
+  const openContactModal = () => {
+    setContactError('');
+    setContactSuccess('');
+    setEditNoHpOrtu(profil?.no_hp_ortu === '-' ? '' : profil?.no_hp_ortu || '');
+    setEditNoHp(profil?.no_hp === '-' ? '' : profil?.no_hp || '');
+    setEditEmail(profil?.email === '-' ? '' : profil?.email || '');
+    setShowContactModal(true);
+  };
+
+  const handleSaveContact = async () => {
+    setContactError('');
+    setContactSuccess('');
+    setIsSavingContact(true);
+
+    try {
+      const payload = isGuruOrAdmin(userRole)
+        ? { no_hp: editNoHp.trim() || '-', email: editEmail.trim() || '-' }
+        : { no_hp_ortu: editNoHpOrtu.trim() || '-' };
+
+      const response = await fetch('/api/profil', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Gagal memperbarui kontak');
+      }
+
+      setProfil((prev) =>
+        prev
+          ? {
+              ...prev,
+              no_hp_ortu: data.no_hp_ortu ?? prev.no_hp_ortu,
+              no_hp: data.no_hp ?? prev.no_hp,
+              email: data.email ?? prev.email,
+            }
+          : prev
+      );
+      setContactSuccess('Kontak berhasil diperbarui!');
+      setTimeout(() => {
+        setShowContactModal(false);
+        setContactSuccess('');
+      }, 1500);
+    } catch (err) {
+      setContactError(err instanceof Error ? err.message : 'Gagal memperbarui kontak');
+    } finally {
+      setIsSavingContact(false);
+    }
+  };
 
   const handleChangePassword = async () => {
     // Reset state
@@ -97,16 +163,6 @@ export default function ProfilPage() {
   useEffect(() => {
     const fetchProfil = async () => {
       try {
-        // 1. Ambil role user
-        const meRes = await fetch('/api/auth/me');
-        if (!meRes.ok) {
-          router.push('/login');
-          return;
-        }
-        const meData = await meRes.json();
-        setUserRole(meData.user?.role || 'Murid');
-
-        // 2. Ambil data profil
         const response = await fetch('/api/profil');
 
         if (!response.ok) {
@@ -118,6 +174,11 @@ export default function ProfilPage() {
         }
 
         const data = await response.json();
+        const role = data.role || (data.isGuru ? 'Guru' : 'Murid');
+        if (data.profil?.username) {
+          setCurrentUserCache({ username: data.profil.username, role });
+        }
+        setUserRole(role);
         setProfil(data.profil);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Terjadi kesalahan');
@@ -225,7 +286,11 @@ export default function ProfilPage() {
 
               {/* ✅ Tampilkan role di bawah nama */}
               <p className="text-sm text-[#74a892] mt-1">
-                {userRole === 'Guru' ? '👨‍🏫 Guru' : profil.kelas}
+                {userRole === 'Admin'
+                  ? '🛡️ Admin'
+                  : userRole === 'Guru'
+                    ? '👨‍🏫 Guru'
+                    : profil.kelas}
               </p>
 
               <div className="mt-6 text-left space-y-3 max-w-xs mx-auto w-full">
@@ -237,13 +302,21 @@ export default function ProfilPage() {
                 {/* Role */}
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500">Role</span>
-                  <span className={`font-medium px-2 py-0.5 rounded-full text-xs ${userRole === 'Guru' ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'}`}>
+                  <span
+                    className={`font-medium px-2 py-0.5 rounded-full text-xs ${
+                      userRole === 'Admin'
+                        ? 'bg-purple-100 text-purple-700'
+                        : userRole === 'Guru'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'bg-green-100 text-green-700'
+                    }`}
+                  >
                     {userRole || 'Murid'}
                   </span>
                 </div>
 
                 {/* Info khusus murid */}
-                {userRole !== 'Guru' && (
+                {!isGuruOrAdmin(userRole) && (
                   <>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">Kelas</span>
@@ -258,15 +331,27 @@ export default function ProfilPage() {
                       <span className="font-medium">{profil.jadwal_les}</span>
                     </div>
                     <div className="flex justify-between text-sm">
+                      <span className="text-gray-500">Kontak Orang Tua</span>
+                      <span className="font-medium">{profil.no_hp_ortu || '-'}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
                       <span className="text-gray-500">Bergabung</span>
                       <span className="font-medium">{profil.bergabung}</span>
                     </div>
                   </>
                 )}
 
-                {/* Info khusus guru */}
-                {userRole === 'Guru' && (
+                {/* Info khusus guru & admin */}
+                {isGuruOrAdmin(userRole) && (
                   <>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-gray-500">No. HP</span>
+                      <span className="font-medium">{profil.no_hp || '-'}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-gray-500">Email</span>
+                      <span className="font-medium">{profil.email || '-'}</span>
+                    </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">Status</span>
                       <span className="font-medium text-green-600">Aktif</span>
@@ -278,10 +363,19 @@ export default function ProfilPage() {
                   </>
                 )}
 
+                <button
+                  type="button"
+                  onClick={openContactModal}
+                  className="w-full mt-4 flex items-center justify-center gap-2 px-4 py-2.5 bg-[#edf7f0] hover:bg-[#dcefe2] text-[#1a4731] rounded-xl text-sm font-medium transition border border-green-200"
+                >
+                  <Phone className="w-4 h-4" />
+                  {isGuruOrAdmin(userRole) ? 'Edit Kontak' : 'Edit Kontak Orang Tua'}
+                </button>
+
                 {/* ✅ TOMBOL GANTI PASSWORD - Di sini, di bawah semua info */}
                 <button
                   onClick={() => setShowPasswordModal(true)}
-                  className="w-full mt-4 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl text-sm font-medium transition border border-blue-200"
+                  className="w-full mt-2 flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl text-sm font-medium transition border border-blue-200"
                 >
                   <Key className="w-4 h-4" />
                   Ganti Password
@@ -289,6 +383,103 @@ export default function ProfilPage() {
               </div>
             </div>
           </div>
+          {/* Modal Edit Kontak */}
+          {showContactModal && (
+            <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-xl">
+                <div className="flex justify-between items-center mb-4">
+                  <h3 className="text-lg font-semibold text-[#1a4731] flex items-center gap-2">
+                    <Phone className="w-5 h-5 text-green-mid" />
+                    {isGuruOrAdmin(userRole) ? 'Edit Kontak' : 'Edit Kontak Orang Tua'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowContactModal(false)}
+                    className="text-gray-400 hover:text-gray-600 transition"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  {isGuruOrAdmin(userRole) ? (
+                    <>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                          No. HP
+                        </label>
+                        <input
+                          type="text"
+                          value={editNoHp}
+                          onChange={(e) => setEditNoHp(e.target.value)}
+                          placeholder="Contoh: 08123456789"
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-mid/20 focus:border-green-mid"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                          Email
+                        </label>
+                        <input
+                          type="email"
+                          value={editEmail}
+                          onChange={(e) => setEditEmail(e.target.value)}
+                          placeholder="Contoh: guru@rimbun.id"
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-mid/20 focus:border-green-mid"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                        No. HP / WhatsApp Orang Tua
+                      </label>
+                      <input
+                        type="text"
+                        value={editNoHpOrtu}
+                        onChange={(e) => setEditNoHpOrtu(e.target.value)}
+                        placeholder="Contoh: 08123456789"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-mid/20 focus:border-green-mid"
+                      />
+                    </div>
+                  )}
+
+                  {contactError && (
+                    <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{contactError}</span>
+                    </div>
+                  )}
+
+                  {contactSuccess && (
+                    <div className="p-3 bg-green-50 border border-green-200 rounded-xl text-xs text-green-600 flex items-center gap-2">
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span>{contactSuccess}</span>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowContactModal(false)}
+                      disabled={isSavingContact}
+                      className="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-100 rounded-xl hover:bg-gray-200 transition"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveContact}
+                      disabled={isSavingContact}
+                      className="px-4 py-2 text-sm font-medium text-white bg-green-mid rounded-xl hover:bg-green-dark transition disabled:opacity-50"
+                    >
+                      {isSavingContact ? 'Menyimpan...' : 'Simpan'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
           {/* Modal Ganti Password */}
           {showPasswordModal && (
             <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">

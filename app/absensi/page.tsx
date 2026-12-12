@@ -6,39 +6,47 @@ import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
 import GuruAbsensiView from './components/GuruAbsensiView';
 import MuridAbsensiView from './components/MuridAbsensiView';
+import { getCachedCurrentUser, getCurrentUser } from '@/lib/clientAuth';
+import { isGuruOrAdmin, type UserRole } from '@/lib/roles';
 
 export default function AbsensiPage() {
   const router = useRouter();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [userRole, setUserRole] = useState<'Murid' | 'Guru'>('Murid');
-  const [isLoading, setIsLoading] = useState(true);
+  const initialUser = getCachedCurrentUser();
+  const [userRole, setUserRole] = useState<UserRole>(
+    initialUser?.role === 'Admin'
+      ? 'Admin'
+      : initialUser?.role === 'Guru'
+        ? 'Guru'
+        : 'Murid'
+  );
+  const [isLoading, setIsLoading] = useState(!initialUser);
 
   useEffect(() => {
+    if (getCachedCurrentUser()) return;
+
+    let active = true;
     const fetchUserRole = async () => {
       try {
-        const response = await fetch('/api/auth/me');
-        
-        if (!response.ok) {
+        const user = await getCurrentUser();
+        if (!active) return;
+        if (!user) {
           router.push('/login');
           return;
         }
-
-        const data = await response.json();
-        
-        if (data.user && data.user.role) {
-          setUserRole(data.user.role as 'Murid' | 'Guru');
-        } else {
-          setUserRole('Murid');
-        }
+        setUserRole((user.role as UserRole) || 'Murid');
       } catch (error) {
         console.error('Error fetching user role:', error);
         router.push('/login');
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
 
     fetchUserRole();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   if (isLoading) {
@@ -66,7 +74,7 @@ export default function AbsensiPage() {
       <div className="flex-1 lg:ml-0 min-h-screen w-full max-w-full overflow-x-hidden">
         <Header onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)} />
         <main className="p-3 sm:p-4 lg:p-8 max-w-6xl mx-auto w-full">
-          {userRole === 'Guru' ? (
+          {isGuruOrAdmin(userRole) ? (
             <GuruAbsensiView />
           ) : (
             <MuridAbsensiView />

@@ -6,9 +6,15 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:init": "node scripts/init-db.mjs",
+    "db:migrate-sheets": "node scripts/migrate-from-sheets.mjs",
+    "db:migrate-relational": "node scripts/migrate-relational.mjs",
+    "db:migrate-relational-v2": "node scripts/migrate-relational-v2.mjs",
+    "db:migrate-admin": "node scripts/migrate-admin-contacts.mjs"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.4.2",
     "google-auth-library": "^10.9.0",

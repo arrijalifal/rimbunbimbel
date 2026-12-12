@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
+import { setCurrentUserCache } from '@/lib/clientAuth';
+import { isGuruOrAdmin } from '@/lib/roles';
 
 interface DashboardStats {
   // Untuk Murid
@@ -52,134 +54,21 @@ export default function DashboardPage() {
     const fetchData = async () => {
       setLoading(true);
       try {
-        // 1. Ambil user
-        const meRes = await fetch('/api/auth/me');
-        if (!meRes.ok) {
+        const res = await fetch('/api/dashboard');
+        if (res.status === 401) {
           router.push('/login');
           return;
         }
-        const meData = await meRes.json();
-        setUser(meData.user);
-
-        // 2. Ambil data absensi
-        const absensiRes = await fetch('/api/absensi?type=semua');
-        const absensiData = absensiRes.ok ? await absensiRes.json() : { absensi: [] };
-        const allAbsensi = absensiData.absensi || [];
-
-        // 3. Ambil data nilai
-        const nilaiRes = await fetch('/api/nilai');
-        const nilaiData = nilaiRes.ok ? await nilaiRes.json() : { nilai: [] };
-        const allNilai = nilaiData.nilai || [];
-
-        // 4. Ambil data murid (untuk guru)
-        let allMurid: any[] = [];
-        if (meData.user?.role === 'Guru') {
-          const muridRes = await fetch('/api/murid');
-          if (muridRes.ok) {
-            const muridData = await muridRes.json();
-            allMurid = muridData.murid || [];
-          }
+        if (!res.ok) {
+          throw new Error('Gagal mengambil data dashboard');
         }
-
-        // 5. Ambil jadwal murid (untuk murid)
-        let jadwalMurid: any[] = [];
-        let userProgram = '';
-        if (meData.user?.role === 'Murid') {
-          const jadwalRes = await fetch('/api/absensi?type=jadwal');
-          if (jadwalRes.ok) {
-            const jadwalData = await jadwalRes.json();
-            jadwalMurid = jadwalData.jadwal || [];
-          }
-          
-          // Ambil program murid untuk filter pengumuman
-          const profilRes = await fetch('/api/profil');
-          if (profilRes.ok) {
-            const profilData = await profilRes.json();
-            userProgram = profilData.profil?.program || '';
-          }
+        const data = await res.json();
+        if (data.user?.username) {
+          setCurrentUserCache(data.user);
         }
-
-        // 6. Ambil pengumuman
-        const pengumumanRes = await fetch('/api/pengumuman');
-        if (pengumumanRes.ok) {
-          const pengumumanData = await pengumumanRes.json();
-          let filtered = pengumumanData.pengumuman || [];
-          
-          // Filter pengumuman untuk murid
-          if (meData.user?.role === 'Murid' && userProgram) {
-            filtered = filtered.filter((p: Pengumuman) => p.program === userProgram);
-          }
-          
-          setPengumuman(filtered.slice(0, 3)); // Ambil 3 teratas
-        }
-
-        // ==================== HITUNG STATISTIK ====================
-        
-        if (meData.user?.role === 'Guru') {
-          // === DASHBOARD GURU ===
-          
-          const totalMurid = allMurid.length;
-          const totalPertemuanGuru = allAbsensi.filter(
-            (a: any) => a.verifikasi_oleh === meData.user.username
-          ).length;
-          const pendingAbsensi = allAbsensi.filter(
-            (a: any) => a.status === 'Pending'
-          ).length;
-          const totalNilaiDiisi = allNilai.filter(
-            (n: any) => n.pengajar === meData.user.username && n.nilai && n.nilai !== '-'
-          ).length;
-
-          setStats({
-            totalMurid,
-            totalPertemuanGuru,
-            pendingAbsensi,
-            totalNilaiDiisi,
-          });
-
-        } else {
-          // === DASHBOARD MURID ===
-          
-          const absensiMurid = allAbsensi.filter(
-            (a: any) => a.username === meData.user.username
-          );
-          const totalPertemuan = absensiMurid.length;
-
-          const nilaiMurid = allNilai.filter(
-            (n: any) => n.username === meData.user.username && n.nilai && n.nilai !== '-'
-          );
-          const rataRataNilai = nilaiMurid.length > 0
-            ? Math.round(nilaiMurid.reduce((acc: number, n: any) => acc + parseInt(n.nilai), 0) / nilaiMurid.length)
-            : 0;
-
-          const hariIndo = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-          const today = new Date().getDay();
-          let upcomingCount = 0;
-          for (let i = 1; i <= 7; i++) {
-            const dayIndex = (today + i) % 7;
-            const dayName = hariIndo[dayIndex];
-            const hasJadwal = jadwalMurid.some((j: any) => j.hari === dayName);
-            if (hasJadwal) {
-              upcomingCount++;
-              break;
-            }
-          }
-
-          let nilaiTerbaik = '-';
-          if (nilaiMurid.length > 0) {
-            const terbaik = nilaiMurid.reduce((a: any, b: any) => 
-              parseInt(a.nilai) > parseInt(b.nilai) ? a : b
-            );
-            nilaiTerbaik = `${terbaik.mapel} (${terbaik.nilai})`;
-          }
-
-          setStats({
-            totalPertemuan,
-            rataRataNilai,
-            jadwalMendatang: upcomingCount,
-            nilaiTerbaik,
-          });
-        }
-
+        setUser(data.user || null);
+        setStats(data.stats || {});
+        setPengumuman(data.pengumuman || []);
       } catch (error) {
         console.error('Error fetching dashboard data:', error);
       } finally {
@@ -228,8 +117,8 @@ export default function DashboardPage() {
     );
   }
 
-  // ==================== TAMPILAN GURU ====================
-  if (user?.role === 'Guru') {
+  // ==================== TAMPILAN GURU / ADMIN ====================
+  if (isGuruOrAdmin(user?.role)) {
     return (
       <div className="flex min-h-screen bg-[#f4faf6]">
         <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
@@ -248,7 +137,7 @@ export default function DashboardPage() {
                   Halo, {user?.username || 'Guru'} 👋
                 </h1>
                 <p className="text-center text-lg text-[#74a892] font-medium mb-2">
-                  Selamat datang, Guru!
+                  {user?.role === 'Admin' ? 'Selamat datang, Admin!' : 'Selamat datang, Guru!'}
                 </p>
                 <p className="text-center text-sm text-gray-500">{currentDate}</p>
               </div>

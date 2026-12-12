@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
+import { getCurrentUser } from '@/lib/clientAuth';
+import { isGuruOrAdmin, type UserRole } from '@/lib/roles';
 
 interface NilaiMurid {
   username: string;
@@ -48,7 +50,7 @@ interface MuridData {
 export default function LaporanPage() {
   const router = useRouter();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [userRole, setUserRole] = useState<'Murid' | 'Guru' | null>(null);
+  const [userRole, setUserRole] = useState<UserRole | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -84,34 +86,33 @@ export default function LaporanPage() {
     setError('');
 
     try {
-      // 1. Ambil role user
-      const meRes = await fetch('/api/auth/me');
-      if (!meRes.ok) {
+      const [user, nilaiRes, muridRes] = await Promise.all([
+        getCurrentUser(),
+        fetch('/api/nilai'),
+        fetch('/api/murid'),
+      ]);
+
+      if (!user) {
         router.push('/login');
         return;
       }
-      const meData = await meRes.json();
-      setUserRole(meData.user?.role || 'Murid');
-      setCurrentUser(meData.user);
 
-      // 2. Ambil data nilai
-      const nilaiRes = await fetch('/api/nilai');
+      const role = (user.role as UserRole) || 'Murid';
+      setUserRole(role);
+      setCurrentUser(user);
+
       if (!nilaiRes.ok) throw new Error('Gagal ambil data nilai');
       const nilaiData = await nilaiRes.json();
       setNilaiData(nilaiData.nilai || []);
       setFilteredData(nilaiData.nilai || []);
 
-      // 3. Ambil data murid (untuk guru)
-      if (meData.user?.role === 'Guru') {
-        const muridRes = await fetch('/api/murid');
-        if (muridRes.ok) {
-          const muridData = await muridRes.json();
-          const muridMap: Record<string, MuridData> = {};
-          muridData.murid.forEach((m: any) => {
-            muridMap[m.username] = m;
-          });
-          setMuridData(muridMap);
-        }
+      if (isGuruOrAdmin(role) && muridRes.ok) {
+        const muridData = await muridRes.json();
+        const muridMap: Record<string, MuridData> = {};
+        muridData.murid.forEach((m: any) => {
+          muridMap[m.username] = m;
+        });
+        setMuridData(muridMap);
       }
 
     } catch (err) {
@@ -141,12 +142,12 @@ export default function LaporanPage() {
     }
 
     // Filter murid (khusus guru)
-    if (selectedMurid !== 'Semua' && userRole === 'Guru') {
+    if (selectedMurid !== 'Semua' && isGuruOrAdmin(userRole)) {
       result = result.filter(item => item.username === selectedMurid);
     }
 
     // ✅ Filter: Tampilkan hanya yang diajar oleh guru yang login
-    if (userRole === 'Guru' && showOnlyMyClass) {
+    if (isGuruOrAdmin(userRole) && showOnlyMyClass) {
       result = result.filter(item => item.pengajar === currentUser?.username);
     }
 
@@ -311,10 +312,10 @@ export default function LaporanPage() {
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-[#1a4731] flex items-center gap-2">
                   <BarChart3 className="w-6 h-6 sm:w-7 sm:h-7 text-green-mid" />
-                  {userRole === 'Guru' ? 'Penilaian Murid' : 'Laporan Belajar'}
+                  {isGuruOrAdmin(userRole) ? 'Penilaian Murid' : 'Laporan Belajar'}
                 </h1>
                 <p className="text-xs sm:text-sm text-gray-500 mt-0.5 sm:mt-1">
-                  {userRole === 'Guru' 
+                  {isGuruOrAdmin(userRole) 
                     ? 'Kelola nilai dan catatan perkembangan murid' 
                     : 'Rekap nilai dan perkembangan belajar Anda'}
                 </p>
@@ -399,7 +400,7 @@ export default function LaporanPage() {
                     </select>
                   </div>
 
-                  {userRole === 'Guru' && (
+                  {isGuruOrAdmin(userRole) && (
                     <div className="flex items-center gap-1.5 flex-1 md:flex-initial">
                       <Users className="w-4 h-4 text-gray-400 shrink-0" />
                       <select
@@ -419,7 +420,7 @@ export default function LaporanPage() {
               </div>
 
               {/* ✅ TAMBAHAN: Checkbox "Tampilkan yang hanya kamu ajar saja" */}
-              {userRole === 'Guru' && (
+              {isGuruOrAdmin(userRole) && (
                 <div className="flex items-center justify-end gap-2 mt-2.5 pt-2.5 border-t border-gray-100">
                   <button
                     onClick={() => setShowOnlyMyClass(!showOnlyMyClass)}
@@ -474,7 +475,7 @@ export default function LaporanPage() {
                     const isEditing = editingRow === rowKey;
                     const nilaiNum = parseInt(item.nilai) || 0;
                     const predikat = getPredikat(nilaiNum);
-                    const canEdit = userRole === 'Guru' && item.pengajar === currentUser?.username;
+                    const canEdit = isGuruOrAdmin(userRole) && item.pengajar === currentUser?.username;
 
                     return (
                       <div key={index} className="bg-[#fcfdfd] border border-[#e8f3ec] rounded-xl p-3.5 shadow-sm relative">
@@ -485,7 +486,7 @@ export default function LaporanPage() {
                             <span className="text-[11px] font-semibold text-green-mid uppercase tracking-wide">
                               {item.mapel}
                             </span>
-                            {userRole === 'Guru' && (
+                            {isGuruOrAdmin(userRole) && (
                               <h3 className="text-sm font-bold text-gray-800 mt-0.5">
                                 {murid?.nama || item.username} <span className="text-xs font-normal text-gray-400">({murid?.kelas || '-'})</span>
                               </h3>
@@ -511,8 +512,8 @@ export default function LaporanPage() {
                                   {item.nilai || '-'}
                                 </span>
                                 {item.nilai && (
-                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${getPredikatColor(userRole === 'Guru' ? item.predikat : predikat)}`}>
-                                    {userRole === 'Guru' ? (item.predikat || '-') : predikat}
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${getPredikatColor(isGuruOrAdmin(userRole) ? item.predikat : predikat)}`}>
+                                    {isGuruOrAdmin(userRole) ? (item.predikat || '-') : predikat}
                                   </span>
                                 )}
                               </div>
@@ -551,7 +552,7 @@ export default function LaporanPage() {
 
                         {/* Action Buttons */}
                         <div className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
-                          {userRole === 'Guru' ? (
+                          {isGuruOrAdmin(userRole) ? (
                             isEditing ? (
                               <div className="flex items-center gap-2 w-full justify-end">
                                 <button
@@ -613,9 +614,9 @@ export default function LaporanPage() {
                 <table className="w-full text-sm min-w-[650px]">
                   <thead className="sticky top-0 z-10 bg-[#f0f7f3]">
                     <tr className="border-b-2 border-[#e8f3ec]">
-                      {userRole === 'Guru' && <th className="px-4 py-3 text-left font-semibold text-[#1a4731]">No</th>}
-                      {userRole === 'Guru' && <th className="px-4 py-3 text-left font-semibold text-[#1a4731]">Murid</th>}
-                      {userRole === 'Guru' && <th className="px-4 py-3 text-left font-semibold text-[#1a4731]">Kelas</th>}
+                      {isGuruOrAdmin(userRole) && <th className="px-4 py-3 text-left font-semibold text-[#1a4731]">No</th>}
+                      {isGuruOrAdmin(userRole) && <th className="px-4 py-3 text-left font-semibold text-[#1a4731]">Murid</th>}
+                      {isGuruOrAdmin(userRole) && <th className="px-4 py-3 text-left font-semibold text-[#1a4731]">Kelas</th>}
                       
                       <th className="px-4 py-3 text-left font-semibold text-[#1a4731]">
                         <button onClick={() => handleSort('tanggal')} className="flex items-center gap-1 hover:text-green-mid">
@@ -635,7 +636,7 @@ export default function LaporanPage() {
                       <th className="px-4 py-3 text-center font-semibold text-[#1a4731]">Predikat</th>
                       <th className="px-4 py-3 text-left font-semibold text-[#1a4731]">Catatan</th>
                       
-                      {userRole === 'Guru' ? (
+                      {isGuruOrAdmin(userRole) ? (
                         <th className="px-4 py-3 text-center font-semibold text-[#1a4731]">Aksi</th>
                       ) : (
                         <th className="px-4 py-3 text-center font-semibold text-[#1a4731]">Trend</th>
@@ -650,17 +651,17 @@ export default function LaporanPage() {
                         const isEditing = editingRow === rowKey;
                         const nilaiNum = parseInt(item.nilai) || 0;
                         const predikat = getPredikat(nilaiNum);
-                        const canEdit = userRole === 'Guru' && item.pengajar === currentUser?.username;
+                        const canEdit = isGuruOrAdmin(userRole) && item.pengajar === currentUser?.username;
 
                         return (
                           <tr key={index} className="border-b border-[#f0f7f3] hover:bg-[#f8fbf9] transition-colors">
-                            {userRole === 'Guru' && <td className="px-4 py-3 text-gray-500">{index + 1}</td>}
-                            {userRole === 'Guru' && (
+                            {isGuruOrAdmin(userRole) && <td className="px-4 py-3 text-gray-500">{index + 1}</td>}
+                            {isGuruOrAdmin(userRole) && (
                               <td className="px-4 py-3 font-medium text-gray-700">
                                 {murid?.nama || item.username}
                               </td>
                             )}
-                            {userRole === 'Guru' && <td className="px-4 py-3 text-gray-600">{murid?.kelas || '-'}</td>}
+                            {isGuruOrAdmin(userRole) && <td className="px-4 py-3 text-gray-600">{murid?.kelas || '-'}</td>}
                             
                             <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
                               {new Date(item.tanggal).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
@@ -696,8 +697,8 @@ export default function LaporanPage() {
                                 </span>
                               ) : (
                                 item.nilai && (
-                                  <span className={`px-3 py-1 rounded-full text-xs font-medium inline-block ${getPredikatColor(userRole === 'Guru' ? item.predikat : predikat)}`}>
-                                    {userRole === 'Guru' ? (item.predikat || '-') : predikat}
+                                  <span className={`px-3 py-1 rounded-full text-xs font-medium inline-block ${getPredikatColor(isGuruOrAdmin(userRole) ? item.predikat : predikat)}`}>
+                                    {isGuruOrAdmin(userRole) ? (item.predikat || '-') : predikat}
                                   </span>
                                 )
                               )}
@@ -718,7 +719,7 @@ export default function LaporanPage() {
                             </td>
 
                             <td className="px-4 py-3 text-center">
-                              {userRole === 'Guru' ? (
+                              {isGuruOrAdmin(userRole) ? (
                                 isEditing ? (
                                   <div className="flex items-center justify-center gap-2">
                                     <button
@@ -767,7 +768,7 @@ export default function LaporanPage() {
                       })
                     ) : (
                       <tr>
-                        <td colSpan={userRole === 'Guru' ? 9 : 7} className="px-4 py-8 text-center text-gray-500">
+                        <td colSpan={isGuruOrAdmin(userRole) ? 9 : 7} className="px-4 py-8 text-center text-gray-500">
                           <div className="flex flex-col items-center gap-2">
                             <BarChart3 className="w-12 h-12 text-gray-300" />
                             <p>Belum ada data nilai</p>
@@ -785,7 +786,7 @@ export default function LaporanPage() {
                 {userRole === 'Murid' && filteredData.length > 0 && (
                   <span>Rata-rata: {Math.round(filteredData.reduce((acc, item) => acc + (parseInt(item.nilai) || 0), 0) / filteredData.length)}</span>
                 )}
-                {userRole === 'Guru' && showOnlyMyClass && (
+                {isGuruOrAdmin(userRole) && showOnlyMyClass && (
                   <span className="text-green-600">🔒 Hanya yang kamu ajar</span>
                 )}
               </div>

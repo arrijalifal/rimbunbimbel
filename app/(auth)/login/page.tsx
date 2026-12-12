@@ -3,10 +3,11 @@
 import { useState, useEffect } from 'react';
 import { User, Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { clearCurrentUserCache, setCurrentUserCache } from '@/lib/clientAuth';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [role, setRole] = useState<'Murid' | 'Guru'>('Murid');
+  const [role, setRole] = useState<'Murid' | 'Guru' | 'Admin'>('Murid');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -51,10 +52,14 @@ export default function LoginPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        console.log('login not okay');
         throw new Error(data.error || 'Login gagal');
       }
 
+      if (data?.user?.username) {
+        setCurrentUserCache(data.user);
+      } else {
+        clearCurrentUserCache();
+      }
       router.push('/dashboard');
       router.refresh();
 
@@ -86,8 +91,8 @@ export default function LoginPage() {
         <label className="block text-sm font-semibold text-green-dark mb-3">
           Masuk sebagai
         </label>
-        <div className="grid grid-cols-2 gap-3 mb-6">
-          {(['Murid', 'Guru'] as const).map((r) => (
+        <div className="grid grid-cols-3 gap-3 mb-6">
+          {(['Murid', 'Guru', 'Admin'] as const).map((r) => (
             <button
               key={r}
               type="button"

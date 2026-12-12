@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getPengumuman, addPengumuman, deletePengumuman, getGoogleSheetsClient } from '@/lib/googleSheets';
+import { getPengumuman, addPengumuman, deletePengumuman, deleteAllPengumuman } from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { isGuruOrAdmin } from '@/lib/roles';
 
 // GET: Ambil semua pengumuman
 export async function GET(request: NextRequest) {
@@ -36,8 +37,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Token tidak valid' }, { status: 401 });
     }
 
-    // Hanya guru yang bisa menambah pengumuman
-    if (user.role !== 'Guru') {
+    // Hanya guru & admin yang bisa menambah pengumuman
+    if (!isGuruOrAdmin(user.role)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
@@ -86,25 +87,17 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Token tidak valid' }, { status: 401 });
     }
 
-    // Hanya guru yang bisa menghapus
-    if (user.role !== 'Guru') {
+    // Hanya guru & admin yang bisa menghapus
+    if (!isGuruOrAdmin(user.role)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);
     const action = searchParams.get('action');
 
-    // ✅ TAMBAHKAN INI - Hapus semua
+    // ✅ Hapus semua
     if (action === 'all') {
-      const doc = await getGoogleSheetsClient();
-      const sheet = doc.sheetsByIndex[7]; // Sheet Pengumuman
-      const rows = await sheet.getRows();
-      
-      // Hapus semua baris (kecuali header)
-      for (const row of rows) {
-        await row.delete();
-      }
-      
+      await deleteAllPengumuman();
       return NextResponse.json({ message: 'Semua pengumuman berhasil dihapus' });
     }
 

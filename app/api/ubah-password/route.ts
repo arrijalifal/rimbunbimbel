@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getGoogleSheetsClient } from '@/lib/googleSheets';
+import { findUserByUsername, updateUserPassword } from '@/lib/db';
 import { verifyToken, hashPassword } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 
@@ -39,13 +39,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Ambil data user dari spreadsheet
-    const doc = await getGoogleSheetsClient();
-    const sheet = doc.sheetsByIndex[2]; // Sheet Login (index 2)
-    const rows = await sheet.getRows();
-
-    // Cari user berdasarkan username
-    const userRow = rows.find(row => row.get('username') === user.username);
+    // Ambil data user dari database
+    const userRow = await findUserByUsername(user.username);
     if (!userRow) {
       return NextResponse.json(
         { error: 'User tidak ditemukan' },
@@ -54,7 +49,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Verifikasi password lama
-    const hashedPassword = userRow.get('password');
+    const hashedPassword = userRow.password;
     const isPasswordValid = await bcrypt.compare(currentPassword, hashedPassword);
     if (!isPasswordValid) {
       return NextResponse.json(
@@ -66,9 +61,8 @@ export async function POST(request: NextRequest) {
     // Hash password baru
     const newHashedPassword = await hashPassword(newPassword);
 
-    // Update password di spreadsheet
-    userRow.set('password', newHashedPassword);
-    await userRow.save();
+    // Update password di database
+    await updateUserPassword(user.username, newHashedPassword);
 
     return NextResponse.json({
       message: 'Password berhasil diubah'

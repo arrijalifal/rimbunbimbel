@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getGoogleSheetsClient } from '@/lib/googleSheets';
+import { getAllMurid } from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { isGuruOrAdmin } from '@/lib/roles';
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,21 +15,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Token tidak valid' }, { status: 401 });
     }
 
-    // Hanya guru yang bisa akses
-    if (user.role !== 'Guru') {
+    // Hanya guru & admin yang bisa akses
+    if (!isGuruOrAdmin(user.role)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
-    const doc = await getGoogleSheetsClient();
-    const sheet = doc.sheetsByIndex[0]; // Sheet Data Murid
-    const rows = await sheet.getRows();
-
-    const murid = rows.map(row => ({
-      username: row.get('username'),
-      nama: row.get('nama'),
-      kelas: row.get('kelas'),
-      program: row.get('program'),
-    }));
+    const murid = await getAllMurid();
 
     return NextResponse.json({ murid });
   } catch (error) {

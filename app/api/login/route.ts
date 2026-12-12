@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { findUserByUsername } from '@/lib/googleSheets';
+import { findUserByUsername } from '@/lib/db';
 import { comparePassword, generateToken } from '@/lib/auth';
 
 export async function POST(request: NextRequest) {
@@ -22,7 +22,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (role && user.role && user.role !== role) {
+    const isRoleMatch =
+      !role ||
+      !user.role ||
+      user.role === role ||
+      (user.role === 'Admin' && role === 'Guru');
+
+    if (!isRoleMatch) {
       return NextResponse.json(
         { error: `Akun ini bukan untuk ${role}` },
         { status: 403 }
@@ -44,10 +50,6 @@ export async function POST(request: NextRequest) {
       role: user.role || 'Murid'
     });
 
-    console.log('🔄 Setting cookie...');
-    console.log('  Token:', token.substring(0, 20) + '...');
-    console.log('  Environment:', process.env.NODE_ENV);
-
     const response = NextResponse.json({
       message: 'Login berhasil',
       user: {
@@ -62,8 +64,6 @@ export async function POST(request: NextRequest) {
       sameSite: 'strict',
       maxAge: 7 * 24 * 60 * 60
     });
-
-    console.log('✅ Cookie set response:', response.cookies);
 
     return response;
   } catch (error) {

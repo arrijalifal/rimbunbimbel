@@ -2,14 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   getJadwalMurid,
   getJadwalMapel,
+  getJadwalMapelByMingguProgram,
   getAbsensiByUsername,
   getAbsensiPending,
+  getAllAbsensi,
+  getRiwayatAbsensiGuru,
   addAbsensi,
   updateAbsensiStatus,
   addNilaiMurid
-} from '@/lib/googleSheets';
+} from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
-import { getGoogleSheetsClient } from '@/lib/googleSheets'; // Tambahkan ini
+import { isGuruOrAdmin } from '@/lib/roles';
 
 // GET: Ambil data absensi
 export async function GET(request: NextRequest) {
@@ -36,12 +39,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ jadwal });
     }
 
-    if (type === 'pending' && user.role === 'Guru') {
+    if (type === 'pending' && isGuruOrAdmin(user.role)) {
       const pending = await getAbsensiPending();
-      console.log('📊 Pending data with rowIndex:', pending.map(p => ({
-        username: p.username,
-        rowIndex: p.rowIndex
-      })));
       return NextResponse.json({ absensi: pending });
     }
 
@@ -57,25 +56,7 @@ export async function GET(request: NextRequest) {
 
     // Di bagian GET, tambahkan setelah type lainnya
     if (type === 'semua') {
-      const doc = await getGoogleSheetsClient();
-      const sheet = doc.sheetsByIndex[5];
-      const rows = await sheet.getRows();
-
-      const semuaAbsensi = rows
-        .map(row => ({
-          username: row.get('username'),
-          tanggal: row.get('tanggal'),
-          hari: row.get('hari'),
-          jam: row.get('jam'),
-          mapel: row.get('mapel') || '-', // ✅ TAMBAHKAN INI
-          status: row.get('status'),
-          verifikasi_oleh: row.get('verifikasi_oleh') || '-',
-          rowIndex: row.rowNumber,
-        }))
-        .sort((a, b) => {
-          return new Date(b.tanggal).getTime() - new Date(a.tanggal).getTime();
-        });
-
+      const semuaAbsensi = await getAllAbsensi();
       return NextResponse.json({ absensi: semuaAbsensi });
     }
 
@@ -91,17 +72,11 @@ export async function GET(request: NextRequest) {
         today.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }), // 07/07/2026
       ];
 
-      console.log('🔍 Cek hari ini - Username:', user.username);
-      console.log('📅 Format tanggal yang dicek:', todayFormats);
-
       const absensi = await getAbsensiByUsername(user.username);
-      console.log('📊 Data absensi:', absensi);
 
       // Cek apakah ada yang match dengan salah satu format
       const sudahAbsen = absensi.some(a => todayFormats.includes(a.tanggal));
       const absensiHariIni = absensi.filter(a => todayFormats.includes(a.tanggal));
-
-      console.log('✅ Sudah absen:', sudahAbsen);
 
       return NextResponse.json({
         sudahAbsen,
@@ -111,21 +86,7 @@ export async function GET(request: NextRequest) {
 
     if (type === 'riwayat-guru') {
       // Ambil semua data absensi yang sudah diverifikasi (bukan Pending)
-      const doc = await getGoogleSheetsClient();
-      const sheet = doc.sheetsByIndex[5];
-      const rows = await sheet.getRows();
-
-      const riwayat = rows
-        .filter(row => row.get('status') !== 'Pending')
-        .map(row => ({
-          username: row.get('username'),
-          tanggal: row.get('tanggal'),
-          hari: row.get('hari'),
-          jam: row.get('jam'),
-          status: row.get('status'),
-          verifikasi_oleh: row.get('verifikasi_oleh') || '-',
-        }));
-
+      const riwayat = await getRiwayatAbsensiGuru();
       return NextResponse.json({ absensi: riwayat });
     }
 
@@ -133,23 +94,7 @@ export async function GET(request: NextRequest) {
       const minggu = parseInt(searchParams.get('minggu') || '1');
       const program = searchParams.get('program') || '';
 
-      const doc = await getGoogleSheetsClient();
-      const sheet = doc.sheetsByIndex[4]; // Sheet Jadwal Mapel
-      const rows = await sheet.getRows();
-
-      const jadwal = rows
-        .filter(row =>
-          parseInt(row.get('minggu_ke')) === minggu &&
-          row.get('program') === program
-        )
-        .map(row => ({
-          minggu_ke: parseInt(row.get('minggu_ke')),
-          hari: row.get('hari'),
-          program: row.get('program'),
-          mapel_1: row.get('mapel_1'),
-          mapel_2: row.get('mapel_2'),
-        }));
-
+      const jadwal = await getJadwalMapelByMingguProgram(minggu, program);
       return NextResponse.json({ jadwal });
     }
 
@@ -212,15 +157,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: 'Absensi berhasil ditambahkan' });
     }
 
-    if (action === 'verifikasi' && user.role === 'Guru') {
+    if (action === 'verifikasi' && isGuruOrAdmin(user.role)) {
       const { rowIndex, status, mapel } = body;
-
-      // ✅ TAMBAHKAN LOG INI
-      console.log('🔍 VERIFIKASI - Detail:');
-      console.log('  rowIndex:', rowIndex);
-      console.log('  status:', status);
-      console.log('  mapel:', mapel);
-      console.log('  guru:', user.username);
 
       // Validasi status
       if (!['Hadir', 'Izin', 'Alpha'].includes(status)) {
@@ -228,37 +166,24 @@ export async function POST(request: NextRequest) {
       }
 
       // Update status absensi
-      const result = await updateAbsensiStatus(rowIndex, status, user.username);
+      const updated = await updateAbsensiStatus(Number(rowIndex), status, user.username);
 
-      console.log('  result updateAbsensiStatus:', result); // ✅ TAMBAHKAN INI
-
-      if (!result) {
+      if (!updated) {
         return NextResponse.json({ error: 'Gagal update status' }, { status: 500 });
       }
 
-      // ✅ JIKA STATUS HADIR, TAMBAHKAN KE SHEET NILAI MURID
+      // ✅ JIKA STATUS HADIR, TAMBAHKAN KE TABEL NILAI MURID
       if (status === 'Hadir' && mapel) {
-        const doc = await getGoogleSheetsClient();
-        const sheet = doc.sheetsByIndex[5];
-        const rows = await sheet.getRows();
-        const row = rows.find(r => r.rowNumber === rowIndex);
-
-        if (row) {
-          // ✅ Hitung predikat dari nilai (default '-' karena nilai belum diisi)
-          // Nilai default '-' berarti predikat juga '-'
-          const predikat = '-';
-
-          await addNilaiMurid({
-            username: row.get('username'),
-            tanggal: row.get('tanggal'),
-            hari: row.get('hari'),
-            mapel: mapel,
-            pengajar: user.username,
-            nilai: '-',
-            predikat: predikat, // ✅ Tambahkan ini
-            catatan: '-',
-          });
-        }
+        await addNilaiMurid({
+          username: updated.username,
+          tanggal: updated.tanggal,
+          hari: updated.hari,
+          mapel: mapel,
+          pengajar: user.username,
+          nilai: '-',
+          predikat: '-',
+          catatan: '-',
+        });
       }
 
       return NextResponse.json({
@@ -267,7 +192,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    if (action === 'verifikasi-manual' && user.role === 'Guru') {
+    if (action === 'verifikasi-manual' && isGuruOrAdmin(user.role)) {
       const { username, tanggal, hari, jam, mapel, status } = body;
 
       // Validasi input

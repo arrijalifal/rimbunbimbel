@@ -78,7 +78,11 @@ export default function GuruAbsensiView() {
     setError('');
 
     try {
-      const semuaRes = await fetch('/api/absensi?type=semua');
+      const [semuaRes, muridRes] = await Promise.all([
+        fetch('/api/absensi?type=semua'),
+        fetch('/api/murid'),
+      ]);
+
       if (!semuaRes.ok) throw new Error('Gagal ambil data absensi');
       const semuaData = await semuaRes.json();
       const allAbsensi = semuaData.absensi || [];
@@ -89,7 +93,6 @@ export default function GuruAbsensiView() {
       setPendingList(pending);
       setHistoryList(history);
 
-      const muridRes = await fetch('/api/murid');
       const muridMap: Record<string, MuridData> = {};
 
       if (muridRes.ok) {
@@ -105,25 +108,29 @@ export default function GuruAbsensiView() {
         });
       }
 
-      const allUsernames = [...new Set(allAbsensi.map((a: any) => a.username))];
-      for (const username of allUsernames) {
-        if (!muridMap[username as string]) {
-          try {
-            const profilRes = await fetch(`/api/profil?username=${username}`);
-            if (profilRes.ok) {
-              const profilData = await profilRes.json();
-              if (profilData.profil) {
-                muridMap[username as string] = {
-                  username: profilData.profil.username,
-                  nama: profilData.profil.nama || username,
-                  kelas: profilData.profil.kelas || '-',
-                };
+      const missingUsernames = [...new Set(allAbsensi.map((a: any) => a.username))]
+        .filter((u): u is string => typeof u === 'string' && !muridMap[u]);
+
+      if (missingUsernames.length > 0) {
+        await Promise.all(
+          missingUsernames.map(async (username) => {
+            try {
+              const profilRes = await fetch(`/api/profil?username=${encodeURIComponent(username)}`);
+              if (profilRes.ok) {
+                const profilData = await profilRes.json();
+                if (profilData.profil) {
+                  muridMap[username] = {
+                    username: profilData.profil.username,
+                    nama: profilData.profil.nama || username,
+                    kelas: profilData.profil.kelas || '-',
+                  };
+                }
               }
+            } catch (err) {
+              console.error(`Error fetching profil for ${username}:`, err);
             }
-          } catch (err) {
-            console.error(`Error fetching profil for ${username}:`, err);
-          }
-        }
+          })
+        );
       }
 
       setMuridData(muridMap);

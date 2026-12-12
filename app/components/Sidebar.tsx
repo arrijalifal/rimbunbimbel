@@ -5,67 +5,82 @@ import {
   LayoutDashboard,
   CalendarCheck,
   Clock,
-  Book,
   User,
   Megaphone,
+  Settings,
   LogOut,
-  Trophy,
   BarChart3,
+  ChevronDown,
+  ChevronRight,
+  Calendar,
+  Users,
 } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
+import { clearCurrentUserCache, getCachedCurrentUser, getCurrentUser } from '@/lib/clientAuth';
+import { isGuruOrAdmin, type UserRole } from '@/lib/roles';
 
 interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-// Semua menu (tanpa filter)
-const allMenuItems = [
+const mainMenuItems = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
   { id: 'absensi', label: 'Absensi', icon: CalendarCheck, path: '/absensi' },
   { id: 'jadwal', label: 'Jadwal', icon: Clock, path: '/jadwal' },
   { id: 'laporan', label: 'Laporan Belajar', icon: BarChart3, path: '/laporan' },
   { id: 'profil', label: 'Profil', icon: User, path: '/profil' },
   { id: 'pengumuman', label: 'Pengumuman', icon: Megaphone, path: '/pengumuman' },
-  // ✅ Tambahkan logout sebagai menu item
-  { id: 'logout', label: 'Keluar', icon: LogOut, path: '#', isLogout: true },
 ];
 
-// Menu yang hanya untuk Murid
+const pengaturanSubmenu = [
+  { id: 'pengaturan-jadwal', label: 'Kelola Jadwal', icon: Calendar, path: '/pengaturan/jadwal' },
+  { id: 'pengaturan-pengguna', label: 'Kelola Pengguna', icon: Users, path: '/pengaturan/pengguna' },
+];
+
 const muridOnlyMenu = ['jadwal'];
 
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const [userRole, setUserRole] = useState<'Murid' | 'Guru' | null>(null);
-  const [username, setUsername] = useState<string>('');
-  const [isLoading, setIsLoading] = useState(true);
+  const initialUser = getCachedCurrentUser();
+  const [userRole, setUserRole] = useState<UserRole | null>(
+    initialUser ? ((initialUser.role as UserRole) || 'Murid') : null
+  );
+  const [username, setUsername] = useState<string>(initialUser?.username || '');
+  const [isLoading, setIsLoading] = useState(!initialUser);
+  const [isPengaturanOpen, setIsPengaturanOpen] = useState(
+    pathname.startsWith('/pengaturan')
+  );
 
   useEffect(() => {
+    if (getCachedCurrentUser()) return;
+
+    let active = true;
     const fetchUserRole = async () => {
       try {
-        const response = await fetch('/api/auth/me');
-        if (response.ok) {
-          const data = await response.json();
-          setUserRole(data.user?.role || 'Murid');
-          setUsername(data.user?.username || '');
+        const user = await getCurrentUser();
+        if (active && user) {
+          setUserRole((user.role as UserRole) || 'Murid');
+          setUsername(user.username || '');
         }
       } catch (error) {
         console.error('Error fetching user role:', error);
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
     fetchUserRole();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // ✅ Fungsi untuk mendapatkan inisial dari username
   const getInitials = (name: string) => {
     if (!name) return '?';
     return name.charAt(0).toUpperCase();
   };
 
-  // ✅ Fungsi untuk mendapatkan warna avatar berdasarkan username
   const getAvatarColor = (name: string) => {
     const colors = [
       'bg-red-500',
@@ -89,19 +104,21 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   };
 
   const handleLogout = async () => {
-    if (!confirm("Apakah yakin anda ingin logout?")) return;
+    if (!confirm('Apakah yakin anda ingin logout?')) return;
     try {
       const response = await fetch('/api/logout', {
-        method: 'POST'
+        method: 'POST',
       });
 
       if (response.ok) {
+        clearCurrentUserCache();
         router.push('/login');
         router.refresh();
         onClose();
       }
     } catch (error) {
       console.error('Logout error:', error);
+      clearCurrentUserCache();
       router.push('/login');
       router.refresh();
     }
@@ -109,15 +126,10 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
 
   const isActive = (path: string) => pathname === path;
 
-  // ✅ Filter menu berdasarkan role
-  const getMenuItems = () => {
-    if (userRole === 'Guru') {
-      return allMenuItems.filter(item => !muridOnlyMenu.includes(item.id));
-    }
-    return allMenuItems;
-  };
+  const menuItems = isGuruOrAdmin(userRole)
+    ? mainMenuItems.filter((item) => !muridOnlyMenu.includes(item.id))
+    : mainMenuItems;
 
-  const menuItems = getMenuItems();
   const initials = getInitials(username);
   const avatarColor = getAvatarColor(username);
 
@@ -150,7 +162,6 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
 
   return (
     <>
-      {/* Overlay untuk mobile */}
       {isOpen && (
         <div
           className="fixed inset-0 bg-black/30 z-30 lg:hidden"
@@ -164,18 +175,14 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
       >
         {/* Logo dan Nama Aplikasi + Username */}
         <div className="flex items-center gap-3 mb-8 px-2">
-          {/* ✅ Avatar dengan inisial username */}
           <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-bold shrink-0 ${avatarColor}`}>
             {initials}
           </div>
 
-          {/* Div 1 - flex-col */}
           <div className="flex flex-col">
-            {/* Baris 1: Rimbun Bimbel (kecil) */}
             <span className="text-white/60 text-[10px] uppercase tracking-wider">
               Rimbun Bimbel
             </span>
-            {/* ✅ Baris 2: Username (besar & tebal) */}
             <span className="text-white text-lg font-bold leading-tight">
               {username || 'User'}
             </span>
@@ -186,23 +193,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
           {menuItems.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.path);
-            
-            // ✅ Jika ini tombol logout, render dengan style khusus
-            if (item.isLogout) {
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={handleLogout}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition text-red-400 hover:bg-red-500/30 hover:text-red-200 active:bg-red-500/30 active:text-red-200"
-                >
-                  <Icon className="w-[18px] h-[18px] text-red-400" />
-                  {item.label}
-                </button>
-              );
-            }
-            
-            // Menu biasa
+
             return (
               <button
                 key={item.id}
@@ -216,9 +207,60 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
               </button>
             );
           })}
-        </nav>
 
-        {/* ✅ HAPUS tombol logout terpisah di sini karena sudah di dalam nav */}
+          {/* Menu Pengaturan (khusus Admin) */}
+          {userRole === 'Admin' && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setIsPengaturanOpen((prev) => !prev)}
+                className={`sidebar-link w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-white/90 text-sm font-medium
+                  ${pathname.startsWith('/pengaturan') ? 'bg-white/15' : 'hover:bg-white/10'}`}
+              >
+                <span className="flex items-center gap-3">
+                  <Settings className="w-[18px] h-[18px]" />
+                  Pengaturan
+                </span>
+                {isPengaturanOpen ? (
+                  <ChevronDown className="w-4 h-4 text-white/70" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-white/70" />
+                )}
+              </button>
+
+              {isPengaturanOpen && (
+                <div className="mt-1 ml-4 pl-3 border-l border-white/15 space-y-1">
+                  {pengaturanSubmenu.map((sub) => {
+                    const SubIcon = sub.icon;
+                    const subActive = isActive(sub.path);
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => handleNavigation(sub.path)}
+                        className={`sidebar-link w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium
+                          ${subActive ? 'active bg-white/15 text-white' : 'text-white/80 hover:bg-white/10'}`}
+                      >
+                        <SubIcon className="w-4 h-4" />
+                        {sub.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tombol Keluar */}
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition text-red-400 hover:bg-red-500/30 hover:text-red-200 active:bg-red-500/30 active:text-red-200"
+          >
+            <LogOut className="w-[18px] h-[18px] text-red-400" />
+            Keluar
+          </button>
+        </nav>
       </aside>
     </>
   );

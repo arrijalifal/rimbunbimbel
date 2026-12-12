@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getGoogleSheetsClient } from '@/lib/googleSheets';
+import { findNilaiByKeys, getNilaiMurid, updateNilaiMuridById } from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { isGuruOrAdmin } from '@/lib/roles';
 
 // GET: Ambil data nilai
 export async function GET(request: NextRequest) {
@@ -15,25 +16,9 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ error: 'Token tidak valid' }, { status: 401 });
         }
 
-        const doc = await getGoogleSheetsClient();
-        const sheet = doc.sheetsByIndex[6]; // Sheet Nilai Murid
-        const rows = await sheet.getRows();
-
-        let nilaiData = rows.map(row => ({
-            username: row.get('username'),
-            tanggal: row.get('tanggal'),
-            hari: row.get('hari'),
-            mapel: row.get('mapel'),
-            pengajar: row.get('pengajar') || '-',
-            nilai: row.get('nilai') || '-',
-            predikat: row.get('predikat') || '-', // ✅ Tambahkan ini
-            catatan: row.get('catatan') || '-',
-        }));
-
-        // Filter berdasarkan role
-        if (user.role === 'Murid') {
-            nilaiData = nilaiData.filter(item => item.username === user.username);
-        }
+        const nilaiData = await getNilaiMurid(
+            user.role === 'Murid' ? user.username : undefined
+        );
 
         return NextResponse.json({ nilai: nilaiData });
     } catch (error) {
@@ -55,8 +40,8 @@ export async function PUT(request: NextRequest) {
             return NextResponse.json({ error: 'Token tidak valid' }, { status: 401 });
         }
 
-        // Hanya guru yang bisa update nilai
-        if (user.role !== 'Guru') {
+        // Hanya guru & admin yang bisa update nilai
+        if (!isGuruOrAdmin(user.role)) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
         }
 
@@ -73,33 +58,22 @@ export async function PUT(request: NextRequest) {
         const nilaiNum = parseInt(nilai);
         const predikat = nilai && !isNaN(nilaiNum) ? getPredikat(nilaiNum) : '-';
 
-        const doc = await getGoogleSheetsClient();
-        const sheet = doc.sheetsByIndex[6]; // Sheet Nilai Murid
-        const rows = await sheet.getRows();
+        // Cari data yang sesuai
+        const existing = await findNilaiByKeys(username, tanggal, mapel);
 
-        // Cari row yang sesuai
-        const row = rows.find(r =>
-            r.get('username') === username &&
-            r.get('tanggal') === tanggal &&
-            r.get('mapel') === mapel
-        );
-
-        if (!row) {
+        if (!existing) {
             return NextResponse.json({ error: 'Data tidak ditemukan' }, { status: 404 });
         }
 
         // ✅ CEK APAKAH GURU INI YANG MENGAJAR MAPEL TERSEBUT
-        const pengajar = row.get('pengajar');
+        const pengajar = existing.pengajar;
         if (pengajar !== user.username) {
             return NextResponse.json({
                 error: `Anda tidak memiliki akses untuk mengedit nilai ini. Nilai diajar oleh ${pengajar}`
             }, { status: 403 });
         }
 
-        row.set('nilai', nilai);
-        row.set('predikat', predikat); // ✅ Tambahkan ini
-        row.set('catatan', catatan);
-        await row.save();
+        await updateNilaiMuridById(existing.id, nilai, predikat, catatan);
 
         return NextResponse.json({
             message: 'Nilai berhasil diupdate',

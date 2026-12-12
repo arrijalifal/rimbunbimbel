@@ -9,8 +9,6 @@ export function proxy(request: NextRequest) {
   const token = request.cookies.get('token')?.value;
   const pathname = request.nextUrl.pathname;
 
-  console.log('📌 Middleware:', pathname, 'Token:', !!token);
-
   // Jika di root path '/'
   if (pathname === '/') {
     if (token) {
@@ -29,7 +27,6 @@ export function proxy(request: NextRequest) {
     if (token) {
       const user = verifyToken(token);
       if (user) {
-        console.log('✅ Already logged in, redirect to dashboard');
         return NextResponse.redirect(new URL('/dashboard', request.url));
       }
     }
@@ -49,7 +46,6 @@ export function proxy(request: NextRequest) {
 
   // Protected routes (harus login)
   if (!token) {
-    console.log('❌ No token, redirect to login');
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('from', pathname);
     return NextResponse.redirect(loginUrl);
@@ -57,16 +53,17 @@ export function proxy(request: NextRequest) {
 
   const user = verifyToken(token);
   if (!user) {
-    console.log('❌ Invalid token, redirect to login');
     const response = NextResponse.redirect(new URL('/login', request.url));
     response.cookies.delete('token');
     return response;
   }
 
-  console.log('✅ Authenticated:', user.username);
-
   // Role-based access
-  if (pathname.startsWith('/admin') && user.role !== 'Guru') {
+  if (pathname.startsWith('/admin') && user.role !== 'Guru' && user.role !== 'Admin') {
+    return NextResponse.redirect(new URL('/dashboard', request.url));
+  }
+
+  if (pathname.startsWith('/pengaturan') && user.role !== 'Admin') {
     return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 

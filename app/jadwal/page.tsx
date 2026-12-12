@@ -57,19 +57,6 @@ export default function JadwalPage() {
     setError('');
 
     try {
-      // 1. Ambil profil murid (untuk tahu program)
-      const profilRes = await fetch('/api/profil');
-      if (!profilRes.ok) {
-        if (profilRes.status === 401) {
-          router.push('/login');
-          return;
-        }
-        throw new Error('Gagal ambil profil');
-      }
-      const profilData = await profilRes.json();
-      setProfil(profilData.profil);
-
-      // 2. Hitung minggu ke berapa
       const now = new Date();
       setCurrentDate(
         now.toLocaleDateString('id-ID', {
@@ -82,10 +69,26 @@ export default function JadwalPage() {
       const minggu = getMingguKe(now);
       setMingguKe(minggu);
 
-      // 3. Ambil jadwal murid (hari dan jam)
-      const jadwalRes = await fetch('/api/absensi?type=jadwal');
+      // 1 & 2. Ambil profil dan jadwal murid secara paralel
+      const [profilRes, jadwalRes] = await Promise.all([
+        fetch('/api/profil'),
+        fetch('/api/absensi?type=jadwal'),
+      ]);
+
+      if (!profilRes.ok) {
+        if (profilRes.status === 401) {
+          router.push('/login');
+          return;
+        }
+        throw new Error('Gagal ambil profil');
+      }
       if (!jadwalRes.ok) throw new Error('Gagal ambil jadwal');
-      const jadwalData = await jadwalRes.json();
+
+      const [profilData, jadwalData] = await Promise.all([
+        profilRes.json(),
+        jadwalRes.json(),
+      ]);
+      setProfil(profilData.profil);
 
       // 4. Ambil jadwal mapel berdasarkan minggu dan program
       const mapelRes = await fetch(
